@@ -1,0 +1,47 @@
+project:
+  random_seed: 42
+  output_dir: outputs/online_shoppers/baseline
+
+data:
+  path: data/raw/online_shoppers.csv
+  target: Revenue
+  drop_exact_duplicates: true
+  categorical_columns:
+    - Month
+    - OperatingSystems
+    - Browser
+    - Region
+    - TrafficType
+    - VisitorType
+    - Weekend
+  split:
+    train: 0.60
+    validation: 0.20
+    calibration: 0.10
+    test: 0.10
+
+rules:
+  max_conditions: 3  # provisional interpretability setting
+  min_support: 0.01
+  max_support: 0.99
+  generators:
+    extratrees:
+      enabled: true
+      n_estimators: 200
+      max_depth: 3
+      min_samples_leaf: 5
+      class_weight: balanced
+    xgboost:
+      enabled: true
+      n_estimators: 200
+      max_depth: 3
+      learning_rate: 0.05
+      min_child_weight: 5
+      subsample: 0.8
+      colsample_bytree: 0.8
+
+student:
+  max_active_rules: 64  # provisional interpretability setting
+  regularization_grid: [0.001, 0.003, 0.01, 0.03, 0.1, 0.3, 1.0]
+  max_iter: 5000
+  tolerance: 0.001
