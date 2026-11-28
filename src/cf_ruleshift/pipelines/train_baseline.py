@@ -1,194 +1,165 @@
 from __future__ import annotations
 
 import argparse
-import json
 import time
+from collections import Counter
 from pathlib import Path
 
 import joblib
 import numpy as np
 import pandas as pd
-from scipy import sparse
-from sklearn.ensemble import ExtraTreesClassifier
+from sklearn.metrics import roc_auc_score
 
-from cf_ruleshift.config import load_config
-from cf_ruleshift.data import (
-    build_preprocessor,
-    load_online_shoppers,
-    make_stratified_splits,
-    summarise_dataset,
-)
 from cf_ruleshift.evaluation import classification_metrics
-from cf_ruleshift.models import SparseRuleLogisticBaseline
-from cf_ruleshift.rules import (
-    RuleTransformer,
-    extract_extratrees_rules,
-    extract_xgboost_rules,
-    filter_rules,
+from cf_ruleshift.models import ProbabilityCalibrator, SparseRuleLogisticBaseline
+from cf_ruleshift.pipelines.common import (
+    build_baseline_rule_matrices,
+    prepare_experiment,
+    write_json,
 )
-
-
-def _write_json(path: Path, value: object) -> None:
-    path.write_text(json.dumps(value, indent=2, ensure_ascii=False), encoding="utf-8")
 
 
 def run(config_path: str | Path) -> None:
-    total_start = time.perf_counter()
-    config = load_config(config_path)
-    seed = int(config["project"]["random_seed"])
-    output_dir = Path(config["project"]["output_dir"])
-    output_dir.mkdir(parents=True, exist_ok=True)
-
-    data_config = config["data"]
-    target = data_config["target"]
-    frame = load_online_shoppers(
-        data_config["path"],
-        target,
-        drop_exact_duplicates=bool(data_config.get("drop_exact_duplicates", True)),
-    )
-    _write_json(output_dir / "data_summary.json", summarise_dataset(frame, target))
-    splits = make_stratified_splits(frame, target, data_config["split"], seed)
-    _write_json(output_dir / "split_indices.json", splits.indices())
-
-    train_x = splits.train.drop(columns=[target])
-    train_y = splits.train[target].to_numpy()
-    validation_x = splits.validation.drop(columns=[target])
-    validation_y = splits.validation[target].to_numpy()
-    test_x = splits.test.drop(columns=[target])
-    test_y = splits.test[target].to_numpy()
-
-    preprocessor = build_preprocessor(
-        train_x, categorical_columns=data_config.get("categorical_columns")
-    )
-    transformed_train = preprocessor.fit_transform(train_x)
-    transformed_validation = preprocessor.transform(validation_x)
-    transformed_test = preprocessor.transform(test_x)
-    feature_names = preprocessor.get_feature_names_out()
-
+    experiment = prepare_experiment(config_path)
+    rule_bundle = build_baseline_rule_matrices(experiment)
+    config = experiment.config
+    seed = experiment.seed
+    output_dir = experiment.output_dir
+    splits = experiment.splits
+    train_y = experiment.labels["train"]
+    validation_y = experiment.labels["validation"]
+    calibration_y = experiment.labels["calibration"]
+    test_y = experiment.labels["test"]
+    train_rules = rule_bundle.matrices["train"]
+    validation_rules = rule_bundle.matrices["validation"]
+    calibration_rules = rule_bundle.matrices["calibration"]
+    test_rules = rule_bundle.matrices["test"]
+    filtered = rule_bundle.filtered
     rules_config = config["rules"]
-    extra_config = rules_config["generators"]["extratrees"]
-    if not extra_config.get("enabled", True):
-        raise ValueError("The current baseline pipeline requires ExtraTrees")
-    rule_generation_start = time.perf_counter()
-    generator = ExtraTreesClassifier(
-        n_estimators=int(extra_config["n_estimators"]),
-        max_depth=int(extra_config["max_depth"]),
-        min_samples_leaf=int(extra_config["min_samples_leaf"]),
-        class_weight=extra_config.get("class_weight"),
-        random_state=seed,
-        n_jobs=-1,
-    )
-    generator.fit(transformed_train, train_y)
-    candidates = extract_extratrees_rules(
-        generator, feature_names, int(rules_config["max_conditions"])
-    )
-    xgb_config = rules_config["generators"].get("xgboost", {})
-    if xgb_config.get("enabled", False):
-        try:
-            from xgboost import XGBClassifier
-        except ImportError as error:
-            raise RuntimeError(
-                "XGBoost rule generation is enabled but xgboost is not installed. "
-                "Install the project with the xgboost extra."
-            ) from error
-        positive = max(int(train_y.sum()), 1)
-        negative = max(int(len(train_y) - train_y.sum()), 1)
-        xgb_model = XGBClassifier(
-            n_estimators=int(xgb_config["n_estimators"]),
-            max_depth=int(xgb_config["max_depth"]),
-            learning_rate=float(xgb_config["learning_rate"]),
-            min_child_weight=float(xgb_config["min_child_weight"]),
-            subsample=float(xgb_config["subsample"]),
-            colsample_bytree=float(xgb_config["colsample_bytree"]),
-            scale_pos_weight=negative / positive,
-            objective="binary:logistic",
-            eval_metric="logloss",
-            random_state=seed,
-            n_jobs=-1,
-        )
-        # With scipy sparse input, XGBoost treats implicit zeros as missing values.
-        # One-hot zeros are real values, so use a dense matrix to preserve their
-        # meaning and make extracted split conditions exactly reproducible.
-        xgb_train = (
-            transformed_train.toarray()
-            if sparse.issparse(transformed_train)
-            else transformed_train
-        )
-        xgb_model.fit(xgb_train, train_y)
-        candidates.extend(
-            extract_xgboost_rules(
-                xgb_model.get_booster(),
-                feature_names,
-                int(rules_config["max_conditions"]),
-            )
-        )
-    filtered = filter_rules(
-        candidates,
-        transformed_train,
-        float(rules_config["min_support"]),
-        float(rules_config["max_support"]),
-        int(rules_config["max_conditions"]),
-    )
-    rule_transformer = RuleTransformer(filtered.rules)
-    train_rules = rule_transformer.transform(transformed_train)
-    validation_rules = rule_transformer.transform(transformed_validation)
-    test_rules = rule_transformer.transform(transformed_test)
-    rule_generation_seconds = time.perf_counter() - rule_generation_start
 
     student_config = config["student"]
     student_fit_start = time.perf_counter()
     baseline = SparseRuleLogisticBaseline(
         max_active_rules=int(student_config["max_active_rules"]),
-        regularization_grid=tuple(float(v) for v in student_config["regularization_grid"]),
+        group_lasso_lambda=float(student_config["group_lasso_lambda"]),
+        ridge_rho=float(student_config["ridge_rho"]),
         max_iter=int(student_config["max_iter"]),
-        tolerance=float(student_config.get("tolerance", 1e-3)),
+        tolerance=float(student_config.get("tolerance", 1e-6)),
+        coefficient_tolerance=float(
+            student_config.get("coefficient_tolerance", 1e-10)
+        ),
+    ).fit(
+        train_rules,
+        train_y,
+        np.asarray([rule.length for rule in filtered.rules], dtype=int),
+    )
+    calibration_config = student_config.get("calibration", {})
+    calibrator = ProbabilityCalibrator(
+        cv_folds=int(calibration_config.get("cv_folds", 3)),
         random_state=seed,
-    ).fit(train_rules, train_y, validation_rules, validation_y)
+    ).fit(baseline.predict_logit(calibration_rules), calibration_y)
     student_fit_seconds = time.perf_counter() - student_fit_start
 
-    validation_probability = baseline.predict_proba(validation_rules)[:, 1]
+    validation_score = baseline.predict_logit(validation_rules)
+    validation_full_score = baseline.predict_full_logit(validation_rules)
+    validation_probability_raw = baseline.predict_proba(validation_rules)[:, 1]
+    validation_probability = calibrator.predict(validation_score)
     inference_start = time.perf_counter()
-    test_probability = baseline.predict_proba(test_rules)[:, 1]
+    test_score = baseline.predict_logit(test_rules)
+    test_probability_raw = baseline.predict_proba(test_rules)[:, 1]
+    test_probability = calibrator.predict(test_score)
     test_inference_seconds = time.perf_counter() - inference_start
     if not np.allclose(baseline.predict_logit(test_rules), baseline.reconstructed_logit(test_rules)):
         raise RuntimeError("Prediction reconstruction check failed")
 
-    _write_json(
+    write_json(
         output_dir / "metrics_validation.json",
         classification_metrics(validation_y, validation_probability),
     )
-    _write_json(
+    write_json(
+        output_dir / "metrics_validation_uncalibrated.json",
+        classification_metrics(validation_y, validation_probability_raw),
+    )
+    selection_config = student_config.get("selection", {})
+    equivalence_threshold = float(
+        selection_config.get("auroc_equivalence_threshold", 0.002)
+    )
+    full_auroc = float(roc_auc_score(validation_y, validation_full_score))
+    top_k_auroc = float(roc_auc_score(validation_y, validation_score))
+    write_json(
+        output_dir / "selection_diagnostics.json",
+        {
+            "partition": "validation_as_D_select",
+            "full_penalised_model_auroc": full_auroc,
+            "top_k_model_auroc": top_k_auroc,
+            "auroc_drop_after_top_k": full_auroc - top_k_auroc,
+            "auroc_equivalence_threshold": equivalence_threshold,
+            "top_k_is_equivalent": full_auroc - top_k_auroc <= equivalence_threshold,
+            "note": "Diagnostic only; the fixed rule budget is not relaxed.",
+        },
+    )
+    write_json(
         output_dir / "metrics_test.json", classification_metrics(test_y, test_probability)
     )
-    _write_json(
+    write_json(
+        output_dir / "metrics_test_uncalibrated.json",
+        classification_metrics(test_y, test_probability_raw),
+    )
+    write_json(
         output_dir / "complexity.json",
         {
             "candidate_rules": len(filtered.rules),
+            "candidate_rule_matrix_columns": int(train_rules.shape[1]),
+            "expected_candidate_range": rules_config.get("expected_candidate_range"),
+            "candidate_range_check": (
+                int(rules_config["expected_candidate_range"][0])
+                <= len(filtered.rules)
+                <= int(rules_config["expected_candidate_range"][1])
+                if rules_config.get("expected_candidate_range")
+                else None
+            ),
+            "raw_rules": rule_bundle.raw_rule_count,
+            "raw_rules_by_source": rule_bundle.raw_source_counts,
+            "syntactically_unique_rules": rule_bundle.unique_rule_count,
+            "syntactically_unique_rules_by_source": rule_bundle.unique_source_counts,
+            "filtered_rules_by_source": dict(
+                Counter(rule.source for rule in filtered.rules)
+            ),
             "active_rules": int(len(baseline.active_rule_indices_)),
+            "active_rules_by_source": dict(
+                Counter(filtered.rules[index].source for index in baseline.active_rule_indices_)
+            ),
+            "nonzero_rules_before_top_k": baseline.full_nonzero_count_,
             "total_active_conditions": int(
                 sum(filtered.rules[index].length for index in baseline.active_rule_indices_)
             ),
             "filter_removed": filtered.removed,
-            "selected_regularization_c": float(baseline.selected_c_),
+            "group_lasso_lambda": baseline.group_lasso_lambda,
+            "ridge_rho": baseline.ridge_rho,
+            "selected_calibration": calibrator.method_,
+            "calibration_cv_log_loss": calibrator.cv_results_,
             "student_solver_iterations": int(baseline.n_iter_),
+            "student_solver_converged": bool(baseline.converged_),
         },
     )
-    _write_json(
+    write_json(
         output_dir / "timing.json",
         {
-            "rule_generation_seconds": rule_generation_seconds,
+            "rule_generation_seconds": rule_bundle.generation_seconds,
             "student_fit_seconds": student_fit_seconds,
             "test_inference_seconds": test_inference_seconds,
             "test_inference_ms_per_1000_rows": (
                 test_inference_seconds / len(test_y) * 1_000_000
             ),
-            "total_pipeline_seconds": time.perf_counter() - total_start,
+            "total_pipeline_seconds": time.perf_counter() - experiment.started_at,
         },
     )
     pd.DataFrame(
         {
             "row_index": splits.test.index,
             "y_true": test_y,
+            "raw_score": test_score,
+            "probability_uncalibrated": test_probability_raw,
             "probability": test_probability,
         }
     ).to_csv(output_dir / "predictions_test.csv", index=False)
@@ -209,9 +180,10 @@ def run(config_path: str | Path) -> None:
     ).to_csv(output_dir / "active_rules.csv", index=False)
     joblib.dump(
         {
-            "preprocessor": preprocessor,
-            "rule_transformer": rule_transformer,
+            "preprocessor": experiment.preprocessor,
+            "rule_transformer": rule_bundle.transformer,
             "baseline": baseline,
+            "calibrator": calibrator,
         },
         output_dir / "model.joblib",
     )

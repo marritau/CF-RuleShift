@@ -59,12 +59,19 @@ def load_online_shoppers(
     return frame
 
 
-def summarise_dataset(frame: pd.DataFrame, target: str) -> dict[str, Any]:
+def summarise_dataset(
+    frame: pd.DataFrame, target: str, excluded_columns: list[str] | None = None
+) -> dict[str, Any]:
     """Return serialisable characteristics used by the experimental report."""
     return {
+        "dataset": frame.attrs.get("dataset", "online_shoppers"),
         "source_rows": int(frame.attrs.get("source_rows", len(frame))),
+        "pre_sampling_rows": int(frame.attrs.get("pre_sampling_rows", len(frame))),
+        "sampling_strategy": frame.attrs.get("sampling_strategy"),
         "n_rows": int(len(frame)),
-        "n_features": int(frame.shape[1] - 1),
+        "n_features": int(
+            frame.shape[1] - 1 - len([c for c in (excluded_columns or []) if c in frame])
+        ),
         "target": target,
         "positive_rate": float(frame[target].mean()),
         "duplicate_rows": int(frame.duplicated().sum()),

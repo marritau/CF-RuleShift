@@ -3,6 +3,7 @@ project:
   output_dir: outputs/online_shoppers/baseline
 
 data:
+  dataset: online_shoppers
   path: data/raw/online_shoppers.csv
   target: Revenue
   drop_exact_duplicates: true
@@ -15,6 +16,7 @@ data:
     - VisitorType
     - Weekend
   split:
+    strategy: stratified
     train: 0.60
     validation: 0.20
     calibration: 0.10
@@ -22,18 +24,19 @@ data:
 
 rules:
   max_conditions: 3  # provisional interpretability setting
+  expected_candidate_range: [1016, 1275]  # diagnostic reference, not a hard cap
   min_support: 0.01
   max_support: 0.99
   generators:
     extratrees:
       enabled: true
-      n_estimators: 200
+      n_estimators: 75
       max_depth: 3
       min_samples_leaf: 5
       class_weight: balanced
     xgboost:
       enabled: true
-      n_estimators: 200
+      n_estimators: 64
       max_depth: 3
       learning_rate: 0.05
       min_child_weight: 5
@@ -42,6 +45,12 @@ rules:
 
 student:
   max_active_rules: 64  # provisional interpretability setting
-  regularization_grid: [0.001, 0.003, 0.01, 0.03, 0.1, 0.3, 1.0]
-  max_iter: 5000
-  tolerance: 0.001
+  group_lasso_lambda: 0.0025
+  ridge_rho: 0.0001
+  max_iter: 2000
+  tolerance: 0.00001
+  coefficient_tolerance: 0.0000000001
+  selection:
+    auroc_equivalence_threshold: 0.002
+  calibration:
+    cv_folds: 3

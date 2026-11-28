@@ -12,6 +12,7 @@ from sklearn.preprocessing import OneHotEncoder
 def build_preprocessor(
     features: pd.DataFrame,
     categorical_columns: Sequence[str] | None = None,
+    max_categories: int | None = None,
 ) -> ColumnTransformer:
     """Build a train-fitted transformer while preserving readable feature names."""
     if categorical_columns is None:
@@ -33,7 +34,12 @@ def build_preprocessor(
             ("imputer", SimpleImputer(strategy="most_frequent")),
             (
                 "onehot",
-                OneHotEncoder(handle_unknown="ignore", sparse_output=True, dtype=float),
+                OneHotEncoder(
+                    handle_unknown="infrequent_if_exist" if max_categories else "ignore",
+                    max_categories=max_categories,
+                    sparse_output=True,
+                    dtype="float32",
+                ),
             ),
         ]
     )

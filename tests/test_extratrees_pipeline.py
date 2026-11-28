@@ -25,7 +25,7 @@ def test_synthetic_extratrees_to_sparse_rule_baseline():
     probability = 1 / (1 + np.exp(-logit))
     labels = rng.binomial(1, probability)
     train_x, validation_x = frame.iloc[:300], frame.iloc[300:]
-    train_y, validation_y = labels[:300], labels[300:]
+    train_y = labels[:300]
 
     preprocessor = build_preprocessor(train_x)
     transformed_train = preprocessor.fit_transform(train_x)
@@ -45,8 +45,13 @@ def test_synthetic_extratrees_to_sparse_rule_baseline():
     validation_rules = transformer.transform(transformed_validation)
     baseline = SparseRuleLogisticBaseline(
         max_active_rules=8,
-        regularization_grid=(0.01, 0.03, 0.1, 0.3),
-    ).fit(train_rules, train_y, validation_rules, validation_y)
+        group_lasso_lambda=0.0025,
+        ridge_rho=1e-4,
+    ).fit(
+        train_rules,
+        train_y,
+        np.asarray([rule.length for rule in filtered.rules]),
+    )
 
     assert filtered.rules
     assert max(rule.length for rule in filtered.rules) <= 3

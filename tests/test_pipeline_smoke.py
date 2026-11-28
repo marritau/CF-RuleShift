@@ -54,10 +54,12 @@ def test_pipeline_writes_reconstructable_baseline_artifacts(tmp_path):
         },
         "student": {
             "max_active_rules": 6,
-            "regularization_grid": [0.01, 0.03, 0.1, 0.3],
-            "selection_metric": "average_precision",
+            "group_lasso_lambda": 0.0025,
+            "ridge_rho": 0.0001,
             "max_iter": 2000,
-            "tolerance": 0.001,
+            "tolerance": 0.000001,
+            "selection": {"auroc_equivalence_threshold": 0.002},
+            "calibration": {"cv_folds": 3},
         },
     }
     config_path = tmp_path / "config.yaml"
@@ -69,7 +71,10 @@ def test_pipeline_writes_reconstructable_baseline_artifacts(tmp_path):
         "data_summary.json",
         "split_indices.json",
         "metrics_validation.json",
+        "metrics_validation_uncalibrated.json",
         "metrics_test.json",
+        "metrics_test_uncalibrated.json",
+        "selection_diagnostics.json",
         "complexity.json",
         "predictions_test.csv",
         "active_rules.csv",
@@ -80,3 +85,7 @@ def test_pipeline_writes_reconstructable_baseline_artifacts(tmp_path):
     complexity = json.loads((output_dir / "complexity.json").read_text(encoding="utf-8"))
     assert complexity["active_rules"] <= 6
     assert complexity["total_active_conditions"] <= 18
+    assert complexity["candidate_rules"] == complexity["candidate_rule_matrix_columns"]
+    assert complexity["group_lasso_lambda"] == 0.0025
+    assert complexity["ridge_rho"] == 0.0001
+    assert complexity["selected_calibration"] in {"identity", "platt", "isotonic"}

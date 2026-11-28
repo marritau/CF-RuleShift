@@ -12,12 +12,17 @@ dependencies = [
   "numpy>=1.26",
   "pandas>=2.1",
   "PyYAML>=6.0",
+  "scipy>=1.11",
   "scikit-learn>=1.4",
 ]
 
 [project.optional-dependencies]
 dev = ["pytest>=8.0", "pytest-cov>=5.0"]
 xgboost = ["xgboost>=2.0"]
+analysis = ["kaggle>=1.6"]
+
+[project.scripts]
+cf-ruleshift-audit = "cf_ruleshift.pipelines.audit_datasets:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
@@ -26,4 +31,3 @@ where = ["src"]
 addopts = "-q"
 testpaths = ["tests"]
 pythonpath = ["src"]
-

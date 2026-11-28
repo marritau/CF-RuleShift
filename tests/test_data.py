@@ -3,8 +3,11 @@ import pandas as pd
 
 from cf_ruleshift.data import (
     build_preprocessor,
+    default_categorical_columns,
     load_online_shoppers,
     make_stratified_splits,
+    make_temporal_splits,
+    temporal_uniform_sample,
     summarise_dataset,
 )
 
@@ -76,3 +79,38 @@ def test_loader_removes_exact_duplicates_before_splitting(tmp_path):
     assert summary["source_rows"] == 3
     assert summary["removed_exact_duplicates"] == 1
     assert summary["duplicate_rows"] == 0
+
+
+def test_temporal_split_preserves_order_and_timestamp_groups():
+    frame = pd.DataFrame(
+        {
+            "time": np.repeat(np.arange(20), 4),
+            "Revenue": np.tile([0, 1, 0, 1], 20),
+        }
+    )
+    splits = make_temporal_splits(
+        frame,
+        "Revenue",
+        {"train": 0.6, "validation": 0.2, "calibration": 0.1, "test": 0.1},
+        "time",
+    )
+    parts = [splits.train, splits.validation, splits.calibration, splits.test]
+    assert all(left["time"].max() < right["time"].min() for left, right in zip(parts, parts[1:]))
+    assert sum(len(part) for part in parts) == len(frame)
+
+
+def test_temporal_uniform_sample_is_reproducible_and_spans_period():
+    frame = pd.DataFrame({"time": np.arange(100), "Revenue": np.tile([0, 1], 50)})
+    first = temporal_uniform_sample(frame, "time", 20)
+    second = temporal_uniform_sample(frame, "time", 20)
+    assert first.index.tolist() == second.index.tolist()
+    assert first["time"].iloc[0] == 0
+    assert first["time"].iloc[-1] == 99
+
+
+def test_hotel_numeric_codes_are_treated_as_categories():
+    frame = pd.DataFrame({"agent": [1.0, 2.0], "company": [10.0, 20.0], "lead_time": [3, 4]})
+    categorical = default_categorical_columns("hotel_booking", frame)
+    assert "agent" in categorical
+    assert "company" in categorical
+    assert "lead_time" not in categorical

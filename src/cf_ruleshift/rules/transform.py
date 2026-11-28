@@ -15,9 +15,8 @@ class RuleTransformer:
     def transform(self, matrix: np.ndarray | sparse.spmatrix) -> sparse.csr_matrix:
         if not self.rules:
             return sparse.csr_matrix((matrix.shape[0], 0), dtype=np.int8)
-        columns = [rule.evaluate(matrix) for rule in self.rules]
-        return sparse.csr_matrix(np.column_stack(columns), dtype=np.int8)
+        columns = [sparse.csr_matrix(rule.evaluate(matrix).reshape(-1, 1)) for rule in self.rules]
+        return sparse.hstack(columns, format="csr", dtype=np.int8)
 
     def fit_transform(self, matrix: np.ndarray | sparse.spmatrix) -> sparse.csr_matrix:
         return self.transform(matrix)
-

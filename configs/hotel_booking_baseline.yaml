@@ -1,0 +1,57 @@
+project:
+  random_seed: 42
+  output_dir: outputs/hotel_booking/baseline
+
+data:
+  dataset: hotel_booking
+  path: data/raw/hotel_bookings.csv
+  target: is_canceled
+  drop_exact_duplicates: false
+  categorical_columns: auto
+  max_categories: 50
+  excluded_columns:
+    - reservation_status
+    - reservation_status_date
+    - assigned_room_type
+    - booking_changes
+    - days_in_waiting_list
+  split:
+    strategy: temporal
+    time_column: __split_time
+    train: 0.60
+    validation: 0.20
+    calibration: 0.10
+    test: 0.10
+
+rules:
+  max_conditions: 3
+  expected_candidate_range: [1016, 1275]  # diagnostic reference, not a hard cap
+  min_support: 0.01
+  max_support: 0.99
+  generators:
+    extratrees:
+      enabled: true
+      n_estimators: 75
+      max_depth: 3
+      min_samples_leaf: 20
+      class_weight: balanced
+    xgboost:
+      enabled: true
+      n_estimators: 128
+      max_depth: 3
+      learning_rate: 0.05
+      min_child_weight: 20
+      subsample: 0.8
+      colsample_bytree: 0.8
+
+student:
+  max_active_rules: 64
+  group_lasso_lambda: 0.0025
+  ridge_rho: 0.0001
+  max_iter: 2000
+  tolerance: 0.00001
+  coefficient_tolerance: 0.0000000001
+  selection:
+    auroc_equivalence_threshold: 0.002
+  calibration:
+    cv_folds: 3

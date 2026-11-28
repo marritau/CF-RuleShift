@@ -10,5 +10,9 @@ htmlcov/
 
 outputs/
 
+# Downloaded comparison datasets. Online Shoppers remains tracked intentionally.
+data/raw/hotel_bookings.csv
+data/raw/ieee_cis/
+
 *.joblib
 *.pkl

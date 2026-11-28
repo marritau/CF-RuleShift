@@ -65,3 +65,45 @@ def make_stratified_splits(
         test=test.sort_index(),
     )
 
+
+def make_temporal_splits(
+    frame: pd.DataFrame,
+    target: str,
+    fractions: dict[str, float],
+    time_column: str,
+) -> DatasetSplits:
+    """Create chronological partitions without splitting equal timestamps."""
+    required = {"train", "validation", "calibration", "test"}
+    if set(fractions) != required or not np.isclose(sum(fractions.values()), 1.0):
+        raise ValueError("Temporal split requires train/validation/calibration/test summing to 1")
+    if time_column not in frame:
+        raise ValueError(f"Temporal split column is missing: {time_column}")
+    if frame[time_column].isna().any():
+        raise ValueError(f"Temporal split column contains missing values: {time_column}")
+
+    ordered = frame.sort_values(time_column, kind="stable")
+    times = ordered[time_column].to_numpy()
+    cumulative = np.cumsum(
+        [fractions["train"], fractions["validation"], fractions["calibration"]]
+    )
+    boundaries: list[int] = []
+    previous = 0
+    for fraction in cumulative:
+        boundary = min(max(int(round(len(ordered) * fraction)), previous + 1), len(ordered) - 1)
+        while boundary < len(ordered) and times[boundary] == times[boundary - 1]:
+            boundary += 1
+        boundaries.append(boundary)
+        previous = boundary
+    train = ordered.iloc[: boundaries[0]]
+    validation = ordered.iloc[boundaries[0] : boundaries[1]]
+    calibration = ordered.iloc[boundaries[1] : boundaries[2]]
+    test = ordered.iloc[boundaries[2] :]
+    parts = (train, validation, calibration, test)
+    if any(part.empty or part[target].nunique() < 2 for part in parts):
+        raise ValueError("Every temporal partition must be non-empty and contain both classes")
+    return DatasetSplits(
+        train=train,
+        validation=validation,
+        calibration=calibration,
+        test=test,
+    )
