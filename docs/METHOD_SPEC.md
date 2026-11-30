@@ -1,58 +1,236 @@
-# CF-RuleShift implementation decisions
+# CF-RuleShift: единый экспериментальный протокол
 
-Updated: 2026-11-28
+Версия: `2026-11-30-v1`
 
-This file records implementation decisions that must remain stable across the
-baseline and the three transfer branches.
+Обновлён: 2026-11-30
 
-## Fixed decisions
+Статус: **рабочая спецификация предварительных экспериментов**
 
-| ID | Decision | Origin |
+Это единственный источник истины для кода, конфигураций, README, proposal,
+таблиц и презентации. Старые материалы, противоречащие этому файлу, должны быть
+исправлены, а не использоваться как альтернативный протокол.
+
+## 0. Исследовательский вопрос
+
+В каких условиях информация табличного учителя улучшает качество компактного
+ансамбля коротких правил при сопоставимом доступе к разметке и одинаковых
+ограничениях сложности?
+
+Основное сравнение: Label-only, Probability, Ranking и Structural. Ranking
+включает контроль без учителя, Structural — контроль ёмкости словаря.
+Отрицательный результат сохраняется и означает отсутствие подтверждённой
+пользы в изученных условиях, а не принципиальную невозможность переноса.
+
+## 1. Зафиксированные решения
+
+| ID | Решение | Источник |
 |---|---|---|
-| D-001 | The baseline is label-only; it receives no teacher probabilities, ranking pairs, pair weights, or teacher-generated rules. | User correction 2026-11-28 |
-| D-002 | The binary rule matrix is built for the complete filtered candidate dictionary before applying the 64-rule budget. | User correction 2026-11-28 |
-| D-003 | The label-only objective uses length-weighted group-lasso with weight `sqrt(rule_length)` and ridge, with `lambda=0.0025` and `rho=1e-4`. | User correction 2026-11-28 |
-| D-004 | The rule budget is applied after optimisation by retaining up to 64 rules with the largest coefficient norm. No unregularised refit is performed. | User correction 2026-11-28 |
-| D-005 | Probability calibration compares identity, Platt, and isotonic using three-fold out-of-fold evaluation. | User correction 2026-11-28 |
-| D-006 | The reference candidate-pool range 1016–1275 is diagnostic and must not be enforced by positional truncation. Counts are recorded by source and processing stage. | User correction 2026-11-28 |
-| D-007 | `alpha=0.5` and `tau=1` belong to probability transfer; `beta=0.2` and the 16 hard + 16 random negative policy belong to ranking transfer. They are not baseline parameters. | User correction 2026-11-28 |
-| D-008 | The active-rule budget means **at most** 64 rules. If the penalised model has fewer than 64 non-zero coefficients, all non-zero rules are retained and the model is not padded with zero-coefficient rules. | User decision 2026-11-28 |
+| D-001 | Label-only baseline не получает probabilities, пары, веса или правила учителя. | User correction 2026-11-28 |
+| D-002 | Модель обучается на полной бинарной матрице всего отфильтрованного словаря. | User correction 2026-11-28 |
+| D-003 | Objective использует mean BCE, length-weighted L1 `lambda * sum(sqrt(length) * abs(beta))` и ridge `rho/2 * ||beta||²`; `lambda=0.0025`, `rho=1e-4`. При одном коэффициенте на правило это взвешенный L1. | User decision 2026-11-29; код verified в main `8a9a79c` |
+| D-004 | После оптимизации сохраняются не более 64 ненулевых правил с максимальным `abs(beta)`. Нулевые правила не добавляются; refit после top-64 отсутствует. | User corrections 2026-11-28 |
+| D-005 | Максимум три условия в правиле. 64/3 — рабочая точка, а не доказанный оптимум или гарантия понятности. | Supervisor/user corrections 2026-11-28/29 |
+| D-006 | Identity, Platt и isotonic fit выполняются на calibration и публикуются параллельно без выбора победителя. Identity — исходная `sigmoid(score)`; raw и identity не два разных метода. | User decision and supervisor comments 2026-11-29 |
+| D-007 | Test используется только для окончательной оценки и не участвует в preprocessing, генерации правил, обучении, top-64 или калибровке. | Agreed protocol 2026-11-28/29 |
+| D-008 | `D_select` — validation. Диагностически считается `AUROC_full - AUROC_top64` по некалиброванным score. Порог 0.002 ничего не настраивает и не исключает. | User decision and supervisor comments 2026-11-29 |
+| D-009 | Probability: `alpha=0.5`, `tau=1`; параметры не выбираются по validation. | User correction 2026-11-28 |
+| D-010 | Ranking: labels задают направление; 16 teacher-hard + 16 случайных negatives; веса 1/0.25; `beta=0.2`; параметры фиксированы. | User/supervisor correction 2026-11-28/29 |
+| D-011 | Ranking без учителя — обязательный контроль: то же направление, `beta=0.2`, 32 случайных negatives и единичные веса. | Supervisor comments 2026-11-29 |
+| D-012 | Structural expanded-pool добавляет teacher-derived правила, но student coefficients обучаются только по labels. | User-approved direction 2026-11-29 |
+| D-013 | Structural обязан иметь контроль, сопоставимый с baseline по числу кандидатов и распределению длин. | Supervisor comments 2026-11-29 |
+| D-014 | Учитель не требуется при inference готового student. | Agreed method contract 2026-11-28/29 |
+| D-015 | Для одного датасета teacher configuration должна совпадать между transfer-методами. | User decision 2026-11-29 |
 
-## Cross-method invariants
+## 2. Данные и внешние разбиения
 
-- All variants use the same data partitions and preprocessing.
-- Probability and ranking variants reuse the baseline candidate-rule matrix.
-- Structural transfer may change rule-pool construction or prioritisation.
-- Test data is used once for final evaluation only.
-- The rule-length limit of three and active-rule budget of 64 are current
-  experimental settings, not proven optima.
+Общие доли: train 60%, validation 20%, calibration 10%, test 10%.
 
-## Open items
+| Датасет | Объём | Разбиение | Дубликаты |
+|---|---:|---|---|
+| Online Shoppers | полный после удаления точных дублей | стратифицированное, seed 42 | точные дубли удаляются до split |
+| Hotel Booking | полный подготовленный набор | хронологическое по `__split_time`; одинаковые timestamps не разделяются | строки сохраняются; dedup sensitivity отложен |
+| IEEE-CIS | temporal-uniform 30 000 | хронологическое по `TransactionDT`; одинаковые timestamps не разделяются | аудит не обнаружил точных дублей |
 
-| ID | Item | Current implementation default |
+Индексы сохраняются в `split_indices.json` и обязаны совпадать у всех методов
+одного датасета.
+
+### Leakage-контроль
+
+- Preprocessing fit выполняется только на train.
+- Остальные части только transform уже обученным preprocessing.
+- Hotel исключает `reservation_status`, `reservation_status_date`,
+  `assigned_room_type`, `booking_changes`, `days_in_waiting_list`.
+- IEEE-CIS исключает `TransactionID`; `TransactionDT` используется для split.
+- Собственная query-строка и её label исключаются из teacher context.
+- Эквивалентные строки-дубликаты пока не группируются между фолдами; это O-001.
+
+## 3. Общие инварианты preprocessing и student
+
+Все семейства используют одинаковые splits, train-fitted preprocessing,
+student architecture, регуляризацию, top-64 и оценочный протокол. Probability
+и Ranking используют тот же label-derived словарь и rule matrices, что baseline.
+Structural может менять только кандидатный словарь.
+
+Правила извлекаются из путей ExtraTrees и XGBoost. Удаляются синтаксические
+дубли, противоречия, неподдержанные правила и совпадающие train activations.
+Совпадение activations на train не доказывает глобальную эквивалентность.
+Диапазон 1016–1275 — диагностический ориентир baseline, не hard cap.
+
+Score и исходная вероятность:
+
+`z(x) = beta_0 + sum_j beta_j r_j(x)`
+
+`p_raw(y=1|x) = sigmoid(z(x))`.
+
+После калибровки `p_cal(y=1|x) = g(z(x))`, где `g` — identity, Platt или
+isotonic.
+
+## 4. Полная модель и top-64
+
+Сначала оптимизируются коэффициенты всех кандидатов. Ненулевые правила затем
+ранжируются по `abs(beta)`; сохраняются первые `min(64, n_nonzero)`. Intercept
+и выбранные коэффициенты не переобучаются.
+
+Для validation сохраняются метрики полной модели и top-64. Основной deployable
+predictor — top-64. `D_select` используется только для отчёта о потере качества.
+
+## 5. Teacher protocol
+
+### Идентификация
+
+Предварительный учитель использует библиотеку `tabpfn`, enum
+`ModelVersion.V3_5_FAST` и local inference. Каждый запуск сохраняет:
+
+- версию `tabpfn` и фактический checkpoint;
+- model enum, `n_estimators`, CPU/GPU device;
+- `ignore_pretraining_limits` и prediction batch size;
+- requested/actual context size и teacher inference time.
+
+Одного названия «TabPFN 3.5 Fast» недостаточно.
+
+### Cross-fitting
+
+Train делится на три стратифицированных фолда. Для каждого фолда query-строки
+предсказываются по context остальных фолдов; собственная строка и label
+исключены. После трёх проходов каждая train-строка имеет одну OOF teacher
+probability. Validation, calibration и test предсказываются с context из train;
+их labels учителю не передаются.
+
+Рабочие caps: Online 1000, Hotel 5000, IEEE-CIS 5000. Это вычислительная точка,
+не доказанный оптимум. Внутри датасета cap совпадает для трёх transfer-методов.
+
+### Проверенные факты окружения на 2026-11-30
+
+| Параметр | Значение | Источник |
 |---|---|---|
-| O-002 | Exact role of `D_select` once regularisation parameters are fixed. | Report full-versus-top-64 AUROC and the 0.002 equivalence diagnostic; never relax the fixed budget. |
-| O-003 | Metric for calibration-method selection was not explicitly stated. | Three-fold out-of-fold log loss, because calibration concerns probability quality. |
-| O-004 | Whether calibration CV for temporal datasets must preserve chronology. | Stratified three-fold CV inside the calibration partition. |
+| Python | 3.12.4 | локальное окружение `.venv`, проверено 2026-11-30 |
+| `tabpfn` | 10.3.0 | `importlib.metadata`, проверено 2026-11-30 |
+| Model enum | `ModelVersion.V3_5_FAST` | teacher adapter/config contract |
+| Загруженный checkpoint | `tabpfn-v3.5-fast-20260909.safetensors` | наблюдавшийся вывод загрузки 2026-11-29 |
+| Device | CPU | три набора transfer configs |
+| `n_estimators` | Online 1; Hotel 1; IEEE-CIS 2 | transfer configs; одинаково между методами внутри датасета |
+| Prediction batch size | 4096 | transfer configs |
 
-## Planned branch sequence
+## 6. Четыре семейства
 
-1. Complete and verify the baseline, regenerate metrics, and merge it into main.
-2. Implement probability, ranking, and structural transfer in separate branches
-   with method-specific loss code isolated from shared pipeline code.
-3. Record metrics in each method README or clearly separated README section.
-4. Update the Overleaf methodology and limited intermediate results.
-5. Update the presentation diagrams and explanations.
+### Label-only
 
-## Shared pipeline boundary
+`L = L_sup + lambda sum_j sqrt(length_j)|beta_j| + rho/2 ||beta||²`.
 
-- `pipelines/common.py` owns dataset loading, fixed splits, train-fitted
-  preprocessing, the label-derived candidate-rule pool, and the corresponding
-  matrices for train, `D_select`, calibration, and test.
-- `pipelines/train_baseline.py` owns only baseline student fitting, calibration,
-  evaluation, and baseline-specific artifacts.
-- Probability and ranking branches must call `prepare_experiment()` and
-  `build_baseline_rule_matrices()` unchanged so that they receive the same rule
-  representation as the baseline.
-- Structural transfer may replace the rule-pool builder but must reuse the same
-  prepared data partitions and downstream budget/evaluation protocol.
+### Probability
+
+`L = L_sup(y,p_s) + alpha L_prob(p_T,p_s) + regularisation`, где
+`alpha=0.5`, `tau=1`. Эффективная target при двух BCE:
+`t=(y+alpha*p_T)/(1+alpha)`, то есть доля labels 2/3, teacher 1/3.
+
+### Ranking
+
+Teacher-guided: labels задают `positive > negative`; 16 hard negatives имеют
+наибольшую teacher probability, 16 выбираются случайно из оставшихся; вес 1
+при согласии teacher ordering с labels и 0.25 иначе; objective содержит
+`0.2 L_rank`.
+
+Обязательный no-teacher control: 32 случайных negatives, все веса 1, остальные
+компоненты совпадают. Label-only vs control показывает эффект pairwise loss;
+control vs teacher-guided — дополнительный эффект учителя.
+
+### Structural
+
+Expanded-pool: auxiliary tree regressors fit на OOF teacher probabilities; их
+пути становятся teacher-derived rules; общий пул фильтруется; student coefficients
+fit только по labels.
+
+Capacity control имеет baseline candidate count и baseline length histogram.
+Текущий implementation default: teacher-derived rules имеют приоритет внутри
+квоты каждой длины, остаток заполняется label-derived rules. Эта политика ещё
+не утверждена как финальное свойство метода (O-002).
+
+## 7. Калибровка
+
+Calibration не выбирает student, словарь, regularisation, alpha, beta, pair
+policy или budget. На одном score независимо fit выполняются identity, Platt и
+isotonic. Все три публикуются; winner отсутствует. Temporal calibration —
+отдельный будущий эксперимент.
+
+## 8. Метрики и артефакты
+
+Качество: AUROC, Average Precision, log loss/NLL, Brier score. Teacher получает
+те же четыре метрики. Метрика близости student к teacher пока O-003.
+
+Сложность и стоимость:
+
+- raw/unique/filtered/nonzero/active rule counts;
+- правила по источникам и длинам;
+- общее число условий и используемых признаков;
+- среднее/максимальное число сработавших правил на объект;
+- размер inference bundle;
+- rule generation, teacher prediction, student fit и inference time.
+
+Каждый полный запуск сохраняет `protocol_version`, git commit, config, seed,
+dataset summary, split indices, teacher metadata, pool diagnostics, full/top-64
+metrics, три calibration-варианта, predictions, active rules, timing и model.
+Outputs разных протоколов не смешиваются и не перезаписываются частично.
+
+## 9. Статус на 2026-11-30
+
+| Компонент | Статус | Подтверждение |
+|---|---|---|
+| Label-only | IMPLEMENTED; нужен чистый повторный запуск трёх датасетов | `main` `8a9a79c`; 18 tests |
+| Общая baseline-инфраструктура | IMPLEMENTED | `main` |
+| Общая teacher-инфраструктура | IMPLEMENTED в ветках, ещё не перенесена в main | transfer branches |
+| Probability | IMPLEMENTED; нужны sync и полные запуски | `method/probability-transfer`; 24 tests |
+| Ranking + no-teacher control | IMPLEMENTED; нужны полные запуски | `method/ranking-transfer`; 23 tests |
+| Structural + capacity control | IMPLEMENTED; нужны полные запуски | `method/structural-transfer`; 20 tests |
+| Proposal и презентация | OUTDATED | обновить после основных запусков |
+
+## 10. Открытые вопросы
+
+| ID | Вопрос | Текущий default | Срок |
+|---|---|---|---|
+| O-001 | Group-aware обработка эквивалентных строк в split/cross-fitting? | Исключается собственная строка; эквивалентные отдельно не группируются. | До финальных teacher-запусков или sensitivity |
+| O-002 | Финальная политика matched Structural control? | Teacher-first внутри baseline length quotas. | После первого контрольного запуска и обсуждения |
+| O-003 | Метрика близости student к teacher? | Predictions сохраняются; метрика не выбрана. | До итоговых таблиц |
+| O-004 | Единая реализация used features, activations per object и model size? | Базовые complexity counts уже есть. | До чистых запусков |
+| O-005 | Более тяжёлый teacher? | V3.5 Fast только для предварительных экспериментов. | После проверки гипотез |
+| O-006 | Внешние ориентиры: strong tabular classifier и compact tree? | Не выбраны. | До итоговой таблицы |
+| O-007 | Автоматически сохранять `protocol_version`, git commit и полный config в outputs. | Требование уже зафиксировано, единая реализация ещё не перенесена в main. | До чистых запусков |
+
+## 11. Отложенные эксперименты
+
+- ExtraTrees-only vs XGBoost-only vs объединение;
+- разные budgets, lengths, context sizes и label volumes;
+- повторные seeds и интервальные оценки;
+- более тяжёлый teacher и temporal calibration;
+- alternative structural prioritisation;
+- Probability+Ranking и полный комбинированный вариант;
+- устойчивость правил и вкладов.
+
+No-teacher Ranking и matched Structural не отложены: они обязательны.
+
+## 12. Реестр отклонений
+
+Утверждённых отклонений от `2026-11-30-v1` пока нет.
+
+| ID | Где | Требование | Наше поведение | Статус |
+|---|---|---|---|---|
+| — | — | — | — | Нет зарегистрированных отклонений |
