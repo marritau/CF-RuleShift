@@ -53,4 +53,4 @@ student:
   selection:
     auroc_equivalence_threshold: 0.002
   calibration:
-    cv_folds: 3
+    report_methods: [identity, platt, isotonic]

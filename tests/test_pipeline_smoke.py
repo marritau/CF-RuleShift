@@ -59,7 +59,7 @@ def test_pipeline_writes_reconstructable_baseline_artifacts(tmp_path):
             "max_iter": 2000,
             "tolerance": 0.000001,
             "selection": {"auroc_equivalence_threshold": 0.002},
-            "calibration": {"cv_folds": 3},
+            "calibration": {"report_methods": ["identity", "platt", "isotonic"]},
         },
     }
     config_path = tmp_path / "config.yaml"
@@ -70,10 +70,14 @@ def test_pipeline_writes_reconstructable_baseline_artifacts(tmp_path):
     expected = {
         "data_summary.json",
         "split_indices.json",
-        "metrics_validation.json",
+        "metrics_validation_by_calibration.json",
         "metrics_validation_uncalibrated.json",
-        "metrics_test.json",
+        "metrics_test_by_calibration.json",
+        "metrics_test_identity.json",
+        "metrics_test_platt.json",
+        "metrics_test_isotonic.json",
         "metrics_test_uncalibrated.json",
+        "metrics_test_full_uncalibrated.json",
         "selection_diagnostics.json",
         "complexity.json",
         "predictions_test.csv",
@@ -88,4 +92,5 @@ def test_pipeline_writes_reconstructable_baseline_artifacts(tmp_path):
     assert complexity["candidate_rules"] == complexity["candidate_rule_matrix_columns"]
     assert complexity["group_lasso_lambda"] == 0.0025
     assert complexity["ridge_rho"] == 0.0001
-    assert complexity["selected_calibration"] in {"identity", "platt", "isotonic"}
+    assert complexity["calibration_protocol"] == "parallel_prespecified_variants_no_selection"
+    assert set(complexity["calibration_methods_reported"]) == {"identity", "platt", "isotonic"}

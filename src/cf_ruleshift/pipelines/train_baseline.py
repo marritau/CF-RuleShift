@@ -54,28 +54,51 @@ def run(config_path: str | Path) -> None:
         np.asarray([rule.length for rule in filtered.rules], dtype=int),
     )
     calibration_config = student_config.get("calibration", {})
-    calibrator = ProbabilityCalibrator(
-        cv_folds=int(calibration_config.get("cv_folds", 3)),
-        random_state=seed,
-    ).fit(baseline.predict_logit(calibration_rules), calibration_y)
+    calibration_methods = tuple(
+        calibration_config.get("report_methods", ProbabilityCalibrator.METHODS)
+    )
+    if set(calibration_methods) != set(ProbabilityCalibrator.METHODS):
+        raise ValueError("Report identity, Platt, and isotonic without selection")
+    calibration_score = baseline.predict_logit(calibration_rules)
+    calibrators = {
+        method: ProbabilityCalibrator(random_state=seed).fit_fixed(
+            calibration_score, calibration_y, method=method
+        )
+        for method in calibration_methods
+    }
     student_fit_seconds = time.perf_counter() - student_fit_start
 
     validation_score = baseline.predict_logit(validation_rules)
     validation_full_score = baseline.predict_full_logit(validation_rules)
     validation_probability_raw = baseline.predict_proba(validation_rules)[:, 1]
-    validation_probability = calibrator.predict(validation_score)
+    validation_probabilities = {
+        method: calibrator.predict(validation_score)
+        for method, calibrator in calibrators.items()
+    }
     inference_start = time.perf_counter()
     test_score = baseline.predict_logit(test_rules)
     test_probability_raw = baseline.predict_proba(test_rules)[:, 1]
-    test_probability = calibrator.predict(test_score)
+    test_probabilities = {
+        method: calibrator.predict(test_score)
+        for method, calibrator in calibrators.items()
+    }
     test_inference_seconds = time.perf_counter() - inference_start
     if not np.allclose(baseline.predict_logit(test_rules), baseline.reconstructed_logit(test_rules)):
         raise RuntimeError("Prediction reconstruction check failed")
 
-    write_json(
-        output_dir / "metrics_validation.json",
-        classification_metrics(validation_y, validation_probability),
-    )
+    validation_metrics = {
+        method: classification_metrics(validation_y, probability)
+        for method, probability in validation_probabilities.items()
+    }
+    test_metrics = {
+        method: classification_metrics(test_y, probability)
+        for method, probability in test_probabilities.items()
+    }
+    write_json(output_dir / "metrics_validation_by_calibration.json", validation_metrics)
+    write_json(output_dir / "metrics_test_by_calibration.json", test_metrics)
+    for method in calibration_methods:
+        write_json(output_dir / f"metrics_validation_{method}.json", validation_metrics[method])
+        write_json(output_dir / f"metrics_test_{method}.json", test_metrics[method])
     write_json(
         output_dir / "metrics_validation_uncalibrated.json",
         classification_metrics(validation_y, validation_probability_raw),
@@ -99,7 +122,19 @@ def run(config_path: str | Path) -> None:
         },
     )
     write_json(
-        output_dir / "metrics_test.json", classification_metrics(test_y, test_probability)
+        output_dir / "metrics_validation_full_uncalibrated.json",
+        classification_metrics(
+            validation_y,
+            1.0 / (1.0 + np.exp(-np.clip(validation_full_score, -709.0, 709.0))),
+        ),
+    )
+    test_full_score = baseline.predict_full_logit(test_rules)
+    write_json(
+        output_dir / "metrics_test_full_uncalibrated.json",
+        classification_metrics(
+            test_y,
+            1.0 / (1.0 + np.exp(-np.clip(test_full_score, -709.0, 709.0))),
+        ),
     )
     write_json(
         output_dir / "metrics_test_uncalibrated.json",
@@ -136,8 +171,8 @@ def run(config_path: str | Path) -> None:
             "filter_removed": filtered.removed,
             "group_lasso_lambda": baseline.group_lasso_lambda,
             "ridge_rho": baseline.ridge_rho,
-            "selected_calibration": calibrator.method_,
-            "calibration_cv_log_loss": calibrator.cv_results_,
+            "calibration_protocol": "parallel_prespecified_variants_no_selection",
+            "calibration_methods_reported": list(calibration_methods),
             "student_solver_iterations": int(baseline.n_iter_),
             "student_solver_converged": bool(baseline.converged_),
         },
@@ -160,7 +195,10 @@ def run(config_path: str | Path) -> None:
             "y_true": test_y,
             "raw_score": test_score,
             "probability_uncalibrated": test_probability_raw,
-            "probability": test_probability,
+            **{
+                f"probability_{method}": test_probabilities[method]
+                for method in calibration_methods
+            },
         }
     ).to_csv(output_dir / "predictions_test.csv", index=False)
     pd.DataFrame(
@@ -183,7 +221,8 @@ def run(config_path: str | Path) -> None:
             "preprocessor": experiment.preprocessor,
             "rule_transformer": rule_bundle.transformer,
             "baseline": baseline,
-            "calibrator": calibrator,
+            "calibrators": calibrators,
+            "calibration_selection": None,
         },
         output_dir / "model.joblib",
     )

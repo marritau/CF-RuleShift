@@ -34,9 +34,9 @@ Baseline реализован для трёх бинарных задач: по�
 8. После обучения правила ранжируются по норме коэффициента, и только на этом
    этапе остаются не более 64 правил. Модель после обрезания повторно не
    обучается.
-9. На calibration сравниваются identity, Platt и isotonic calibration. Метод
-   выбирается по out-of-fold log loss в трёх фолдах и затем обучается на всём
-   calibration-разбиении.
+9. На calibration отдельно обучаются identity, Platt и isotonic calibration.
+   Все три варианта публикуются параллельно; победитель автоматически не
+   выбирается.
 10. Test не участвует в генерации правил, preprocessing, фильтрации, обучении,
    отборе правил или калибровке и используется только для итоговой оценки.
 
@@ -181,8 +181,12 @@ Booking — 124 секунды, IEEE-CIS — 228 секунд. Время зав
 
 - `data_summary.json` — размер, типы признаков, пропуски и доля класса;
 - `split_indices.json` — индексы зафиксированных частей данных;
-- `metrics_validation.json` и `metrics_test.json` — AUROC, Average Precision
-  (AP), log loss и Brier score для откалиброванных вероятностей;
+- `metrics_validation_by_calibration.json` и
+  `metrics_test_by_calibration.json` — AUROC, Average Precision (AP), log loss
+  и Brier score отдельно для identity, Platt и isotonic;
+- `metrics_validation_full_uncalibrated.json` и
+  `metrics_test_full_uncalibrated.json` — качество полной penalised-модели до
+  сокращения до top-64;
 - `metrics_validation_uncalibrated.json` — те же показатели до калибровки;
 - `metrics_test_uncalibrated.json` — test-показатели исходной вероятности для
   отделения изменения discrimination от эффекта калибровки;
@@ -190,7 +194,7 @@ Booking — 124 секунды, IEEE-CIS — 228 секунд. Время зав
   `D_select` с диагностическим порогом эквивалентности AUROC 0,002;
 - `complexity.json` — количество правил по источникам на каждом этапе,
   результаты фильтрации, число ненулевых правил до top-64, параметры
-  регуляризации и выбранная калибровка;
+  регуляризации и список опубликованных вариантов калибровки;
 - `active_rules.csv` — текст активных правил, источник, support и коэффициент;
 - `predictions_test.csv` — истинные метки и вероятности на test;
 - `model.joblib` — preprocessing, преобразователь правил и обученная модель;

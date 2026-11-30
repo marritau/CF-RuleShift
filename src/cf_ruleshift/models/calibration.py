@@ -83,6 +83,21 @@ class ProbabilityCalibrator:
         self.cv_results_ = {item.method: item.log_loss for item in results}
         return self
 
+    def fit_fixed(
+        self, scores: np.ndarray, labels: np.ndarray, *, method: str
+    ) -> "ProbabilityCalibrator":
+        """Fit one prespecified method without selecting among calibrators."""
+        scores = np.asarray(scores, dtype=float).ravel()
+        labels = np.asarray(labels, dtype=int).ravel()
+        if scores.size != labels.size:
+            raise ValueError("Calibration scores and labels have incompatible sizes")
+        if method not in self.METHODS:
+            raise ValueError(f"Unknown calibration method: {method}")
+        self.method_ = method
+        self.model_ = self._fit_method(method, scores, labels)
+        self.cv_results_ = None
+        return self
+
     def predict(self, scores: np.ndarray) -> np.ndarray:
         return self._predict_method(
             self.method_, self.model_, np.asarray(scores, dtype=float).ravel()
