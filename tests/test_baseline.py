@@ -46,11 +46,13 @@ def test_longer_rules_receive_larger_group_penalty():
     assert abs(model.full_coefficients_[0]) >= abs(model.full_coefficients_[1])
 
 
-def test_calibration_selects_and_refits_supported_method():
+def test_prespecified_calibration_methods_are_fitted_without_selection():
     scores = np.linspace(-3, 3, 120)
     labels = (scores + np.sin(scores * 2) > 0).astype(int)
-    calibrator = ProbabilityCalibrator(cv_folds=3, random_state=42).fit(scores, labels)
-    probability = calibrator.predict(scores)
-    assert calibrator.method_ in {"identity", "platt", "isotonic"}
-    assert set(calibrator.cv_results_) == {"identity", "platt", "isotonic"}
-    assert np.all((probability >= 0) & (probability <= 1))
+    for method in ProbabilityCalibrator.METHODS:
+        calibrator = ProbabilityCalibrator().fit_fixed(
+            scores, labels, method=method
+        )
+        probability = calibrator.predict(scores)
+        assert calibrator.method_ == method
+        assert np.all((probability >= 0) & (probability <= 1))

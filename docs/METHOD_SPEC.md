@@ -195,7 +195,7 @@ Outputs разных протоколов не смешиваются и не п
 
 | Компонент | Статус | Подтверждение |
 |---|---|---|
-| Label-only | IMPLEMENTED; нужен чистый повторный запуск трёх датасетов | `main` `8a9a79c`; 18 tests |
+| Label-only | IMPLEMENTED; чистые проверочные запуски трёх датасетов выполнены | `main`; 18 tests; метрики в `README.md`, локальные артефакты в `outputs/` |
 | Общая baseline-инфраструктура | IMPLEMENTED | `main` |
 | Общая teacher-инфраструктура | IMPLEMENTED в ветках, ещё не перенесена в main | transfer branches |
 | Probability | IMPLEMENTED; нужны sync и полные запуски | `method/probability-transfer`; 24 tests |

@@ -23,7 +23,6 @@ def run(config_path: str | Path) -> None:
     experiment = prepare_experiment(config_path)
     rule_bundle = build_baseline_rule_matrices(experiment)
     config = experiment.config
-    seed = experiment.seed
     output_dir = experiment.output_dir
     splits = experiment.splits
     train_y = experiment.labels["train"]
@@ -61,7 +60,7 @@ def run(config_path: str | Path) -> None:
         raise ValueError("Report identity, Platt, and isotonic without selection")
     calibration_score = baseline.predict_logit(calibration_rules)
     calibrators = {
-        method: ProbabilityCalibrator(random_state=seed).fit_fixed(
+        method: ProbabilityCalibrator().fit_fixed(
             calibration_score, calibration_y, method=method
         )
         for method in calibration_methods
@@ -222,7 +221,7 @@ def run(config_path: str | Path) -> None:
             "rule_transformer": rule_bundle.transformer,
             "baseline": baseline,
             "calibrators": calibrators,
-            "calibration_selection": None,
+            "calibration_protocol": "parallel_prespecified_variants_no_selection",
         },
         output_dir / "model.joblib",
     )
