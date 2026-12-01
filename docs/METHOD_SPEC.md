@@ -1,6 +1,6 @@
 # CF-RuleShift: единый экспериментальный протокол
 
-Версия: `2026-11-30-v1`
+Версия: `2026-12-01-v2`
 
 Обновлён: 2026-12-01
 
@@ -40,6 +40,7 @@
 | D-013 | Structural обязан иметь контроль, сопоставимый с baseline по числу кандидатов и распределению длин. | Supervisor comments 2026-11-29 |
 | D-014 | Учитель не требуется при inference готового student. | Agreed method contract 2026-11-28/29 |
 | D-015 | Для одного датасета teacher configuration должна совпадать между transfer-методами. | User decision 2026-11-29 |
+| D-016 | Итоговое сравнение дополнительно публикует число ненулевых правил до top-64, суммарное число условий, число используемых признаков, среднее число сработавших правил на test-объект, размер deployment bundle и нормированное время inference. | User request 2026-12-01 |
 
 ## 2. Данные и внешние разбиения
 
@@ -193,7 +194,7 @@ dataset summary, split indices, teacher metadata, pool diagnostics, full/top-64
 metrics, три calibration-варианта, predictions, active rules, timing и model.
 Outputs разных протоколов не смешиваются и не перезаписываются частично.
 
-## 9. Статус на 2026-11-30
+## 9. Статус на 2026-12-01
 
 | Компонент | Статус | Подтверждение |
 |---|---|---|
@@ -201,9 +202,10 @@ Outputs разных протоколов не смешиваются и не п
 | Общая baseline-инфраструктура | IMPLEMENTED | `main` |
 | Общая teacher-инфраструктура | IMPLEMENTED в `main`: protocol, TabPFN adapter, leakage-controlled cross-fitting и единый формат артефактов | `main`; полный набор 29 tests |
 | Общая evaluation-инфраструктура | IMPLEMENTED в `main`: три параллельные калибровки, диагностическая близость teacher/student, сопоставимые метрики, complexity и timing contract | `main`; полный набор 29 tests |
-| Probability | IMPLEMENTED; нужны sync и полные запуски | `method/probability-transfer`; 24 tests |
-| Ranking + no-teacher control | IMPLEMENTED; нужны полные запуски | `method/ranking-transfer`; 23 tests |
-| Structural + capacity control | IMPLEMENTED; нужны полные запуски | `method/structural-transfer`; 20 tests |
+| Probability | IMPLEMENTED; текущий протокол выполнен на трёх датасетах | `method/probability-transfer`; commit `fe26c91`; 37 tests; метрики в сводной таблице `README.md` |
+| Ranking + no-teacher control | IMPLEMENTED; текущий протокол выполнен на трёх датасетах | `method/ranking-transfer`; 38 tests; метрики в сводной таблице `README.md` |
+| Structural + capacity control | IMPLEMENTED; текущий протокол выполнен на трёх датасетах | `method/structural-transfer`; 32 tests; метрики в сводной таблице `README.md` |
+| Сводные результаты этапа 8 | IMPLEMENTED: identity/Platt/isotonic, качество, сложность, время и краткая интерпретация для шести вариантов на трёх датасетах | `README.md`; `docs/RESULTS.md`; `scripts/augment_complexity_metrics.py` |
 | Proposal и презентация | OUTDATED | обновить после основных запусков |
 
 ## 10. Открытые вопросы
@@ -213,7 +215,7 @@ Outputs разных протоколов не смешиваются и не п
 | O-001 | Group-aware обработка эквивалентных строк в split/cross-fitting? | Исключается собственная строка; эквивалентные отдельно не группируются. | До финальных teacher-запусков или sensitivity |
 | O-002 | Финальная политика matched Structural control? | Teacher-first внутри baseline length quotas. | После первого контрольного запуска и обсуждения |
 | O-003 | Основная метрика близости student к teacher? | MAE, RMSE и agreement@0.5 считаются диагностически по raw probabilities; основная мера не выбрана. | До итоговых таблиц |
-| O-004 | Единая реализация used features, activations per object и model size? | Базовые complexity counts уже есть. | До чистых запусков |
+| O-004 | RESOLVED 2026-12-01: единая реализация used features, activations per object и model size. | Метрики вычисляются по сохранённому deployment bundle и test rule matrix скриптом `scripts/augment_complexity_metrics.py`; определение зафиксировано D-016. | Закрыто на этапе 8 |
 | O-005 | Более тяжёлый teacher? | V3.5 Fast только для предварительных экспериментов. | После проверки гипотез |
 | O-006 | Внешние ориентиры: strong tabular classifier и compact tree? | Не выбраны. | До итоговой таблицы |
 | O-007 | Автоматически сохранять `protocol_version`, git commit и полный config в outputs. | Требование уже зафиксировано, единая реализация ещё не перенесена в main. | До чистых запусков |
