@@ -10,8 +10,14 @@ import numpy as np
 import pandas as pd
 from sklearn.metrics import roc_auc_score
 
-from cf_ruleshift.evaluation import classification_metrics
-from cf_ruleshift.models import ProbabilityCalibrator, SparseRuleLogisticBaseline
+from cf_ruleshift.evaluation import (
+    CALIBRATION_PROTOCOL,
+    calibration_methods_from_config,
+    classification_metrics,
+    fit_prespecified_calibrators,
+    validate_common_run_records,
+)
+from cf_ruleshift.models import SparseRuleLogisticBaseline
 from cf_ruleshift.pipelines.common import (
     build_baseline_rule_matrices,
     prepare_experiment,
@@ -53,18 +59,11 @@ def run(config_path: str | Path) -> None:
         np.asarray([rule.length for rule in filtered.rules], dtype=int),
     )
     calibration_config = student_config.get("calibration", {})
-    calibration_methods = tuple(
-        calibration_config.get("report_methods", ProbabilityCalibrator.METHODS)
-    )
-    if set(calibration_methods) != set(ProbabilityCalibrator.METHODS):
-        raise ValueError("Report identity, Platt, and isotonic without selection")
+    calibration_methods = calibration_methods_from_config(calibration_config)
     calibration_score = baseline.predict_logit(calibration_rules)
-    calibrators = {
-        method: ProbabilityCalibrator().fit_fixed(
-            calibration_score, calibration_y, method=method
-        )
-        for method in calibration_methods
-    }
+    calibrators = fit_prespecified_calibrators(
+        calibration_score, calibration_y, calibration_methods
+    )
     student_fit_seconds = time.perf_counter() - student_fit_start
 
     validation_score = baseline.predict_logit(validation_rules)
@@ -139,55 +138,72 @@ def run(config_path: str | Path) -> None:
         output_dir / "metrics_test_uncalibrated.json",
         classification_metrics(test_y, test_probability_raw),
     )
-    write_json(
-        output_dir / "complexity.json",
-        {
-            "candidate_rules": len(filtered.rules),
-            "candidate_rule_matrix_columns": int(train_rules.shape[1]),
-            "expected_candidate_range": rules_config.get("expected_candidate_range"),
-            "candidate_range_check": (
-                int(rules_config["expected_candidate_range"][0])
-                <= len(filtered.rules)
-                <= int(rules_config["expected_candidate_range"][1])
-                if rules_config.get("expected_candidate_range")
-                else None
-            ),
-            "raw_rules": rule_bundle.raw_rule_count,
-            "raw_rules_by_source": rule_bundle.raw_source_counts,
-            "syntactically_unique_rules": rule_bundle.unique_rule_count,
-            "syntactically_unique_rules_by_source": rule_bundle.unique_source_counts,
-            "filtered_rules_by_source": dict(
-                Counter(rule.source for rule in filtered.rules)
-            ),
-            "active_rules": int(len(baseline.active_rule_indices_)),
-            "active_rules_by_source": dict(
-                Counter(filtered.rules[index].source for index in baseline.active_rule_indices_)
-            ),
-            "nonzero_rules_before_top_k": baseline.full_nonzero_count_,
-            "total_active_conditions": int(
-                sum(filtered.rules[index].length for index in baseline.active_rule_indices_)
-            ),
-            "filter_removed": filtered.removed,
-            "group_lasso_lambda": baseline.group_lasso_lambda,
-            "ridge_rho": baseline.ridge_rho,
-            "calibration_protocol": "parallel_prespecified_variants_no_selection",
-            "calibration_methods_reported": list(calibration_methods),
-            "student_solver_iterations": int(baseline.n_iter_),
-            "student_solver_converged": bool(baseline.converged_),
-        },
-    )
-    write_json(
-        output_dir / "timing.json",
-        {
-            "rule_generation_seconds": rule_bundle.generation_seconds,
-            "student_fit_seconds": student_fit_seconds,
-            "test_inference_seconds": test_inference_seconds,
-            "test_inference_ms_per_1000_rows": (
-                test_inference_seconds / len(test_y) * 1_000_000
-            ),
-            "total_pipeline_seconds": time.perf_counter() - experiment.started_at,
-        },
-    )
+    complexity = {
+        "candidate_rules": len(filtered.rules),
+        "candidate_rule_matrix_columns": int(train_rules.shape[1]),
+        "expected_candidate_range": rules_config.get("expected_candidate_range"),
+        "candidate_range_check": (
+            int(rules_config["expected_candidate_range"][0])
+            <= len(filtered.rules)
+            <= int(rules_config["expected_candidate_range"][1])
+            if rules_config.get("expected_candidate_range")
+            else None
+        ),
+        "raw_rules": rule_bundle.raw_rule_count,
+        "raw_rules_by_source": rule_bundle.raw_source_counts,
+        "syntactically_unique_rules": rule_bundle.unique_rule_count,
+        "syntactically_unique_rules_by_source": rule_bundle.unique_source_counts,
+        "filtered_rules_by_source": dict(
+            Counter(rule.source for rule in filtered.rules)
+        ),
+        "active_rules": int(len(baseline.active_rule_indices_)),
+        "max_active_rules": int(student_config["max_active_rules"]),
+        "max_conditions_per_candidate_rule": int(
+            max((rule.length for rule in filtered.rules), default=0)
+        ),
+        "max_conditions_per_active_rule": int(
+            max(
+                (
+                    filtered.rules[index].length
+                    for index in baseline.active_rule_indices_
+                ),
+                default=0,
+            )
+        ),
+        "max_conditions_per_rule": int(rules_config["max_conditions"]),
+        "active_rules_by_source": dict(
+            Counter(
+                filtered.rules[index].source
+                for index in baseline.active_rule_indices_
+            )
+        ),
+        "nonzero_rules_before_top_k": baseline.full_nonzero_count_,
+        "total_active_conditions": int(
+            sum(
+                filtered.rules[index].length
+                for index in baseline.active_rule_indices_
+            )
+        ),
+        "filter_removed": filtered.removed,
+        "group_lasso_lambda": baseline.group_lasso_lambda,
+        "ridge_rho": baseline.ridge_rho,
+        "calibration_protocol": CALIBRATION_PROTOCOL,
+        "calibration_methods_reported": list(calibration_methods),
+        "student_solver_iterations": int(baseline.n_iter_),
+        "student_solver_converged": bool(baseline.converged_),
+    }
+    timing = {
+        "rule_generation_seconds": rule_bundle.generation_seconds,
+        "student_fit_seconds": student_fit_seconds,
+        "test_inference_seconds": test_inference_seconds,
+        "test_inference_ms_per_1000_rows": (
+            test_inference_seconds / len(test_y) * 1_000_000
+        ),
+        "total_pipeline_seconds": time.perf_counter() - experiment.started_at,
+    }
+    validate_common_run_records(complexity, timing)
+    write_json(output_dir / "complexity.json", complexity)
+    write_json(output_dir / "timing.json", timing)
     pd.DataFrame(
         {
             "row_index": splits.test.index,
@@ -221,7 +237,7 @@ def run(config_path: str | Path) -> None:
             "rule_transformer": rule_bundle.transformer,
             "baseline": baseline,
             "calibrators": calibrators,
-            "calibration_protocol": "parallel_prespecified_variants_no_selection",
+            "calibration_protocol": CALIBRATION_PROTOCOL,
         },
         output_dir / "model.joblib",
     )

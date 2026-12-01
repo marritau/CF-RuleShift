@@ -2,7 +2,7 @@
 
 Версия: `2026-11-30-v1`
 
-Обновлён: 2026-11-30
+Обновлён: 2026-12-01
 
 Статус: **рабочая спецификация предварительных экспериментов**
 
@@ -175,7 +175,9 @@ isotonic. Все три публикуются; winner отсутствует. T
 ## 8. Метрики и артефакты
 
 Качество: AUROC, Average Precision, log loss/NLL, Brier score. Teacher получает
-те же четыре метрики. Метрика близости student к teacher пока O-003.
+те же четыре метрики. Для raw student probability диагностически считаются
+MAE, RMSE и agreement с teacher при пороге 0.5; ни одна из этих мер пока не
+объявляется основной метрикой близости (O-003).
 
 Сложность и стоимость:
 
@@ -195,9 +197,10 @@ Outputs разных протоколов не смешиваются и не п
 
 | Компонент | Статус | Подтверждение |
 |---|---|---|
-| Label-only | IMPLEMENTED; чистые проверочные запуски трёх датасетов выполнены | `main`; 18 tests; метрики в `README.md`, локальные артефакты в `outputs/` |
+| Label-only | IMPLEMENTED; чистые проверочные запуски трёх датасетов выполнены | `main`; метрики в `README.md`, локальные артефакты в `outputs/` |
 | Общая baseline-инфраструктура | IMPLEMENTED | `main` |
-| Общая teacher-инфраструктура | IMPLEMENTED в ветках, ещё не перенесена в main | transfer branches |
+| Общая teacher-инфраструктура | IMPLEMENTED в `main`: protocol, TabPFN adapter, leakage-controlled cross-fitting и единый формат артефактов | `main`; полный набор 29 tests |
+| Общая evaluation-инфраструктура | IMPLEMENTED в `main`: три параллельные калибровки, диагностическая близость teacher/student, сопоставимые метрики, complexity и timing contract | `main`; полный набор 29 tests |
 | Probability | IMPLEMENTED; нужны sync и полные запуски | `method/probability-transfer`; 24 tests |
 | Ranking + no-teacher control | IMPLEMENTED; нужны полные запуски | `method/ranking-transfer`; 23 tests |
 | Structural + capacity control | IMPLEMENTED; нужны полные запуски | `method/structural-transfer`; 20 tests |
@@ -209,7 +212,7 @@ Outputs разных протоколов не смешиваются и не п
 |---|---|---|---|
 | O-001 | Group-aware обработка эквивалентных строк в split/cross-fitting? | Исключается собственная строка; эквивалентные отдельно не группируются. | До финальных teacher-запусков или sensitivity |
 | O-002 | Финальная политика matched Structural control? | Teacher-first внутри baseline length quotas. | После первого контрольного запуска и обсуждения |
-| O-003 | Метрика близости student к teacher? | Predictions сохраняются; метрика не выбрана. | До итоговых таблиц |
+| O-003 | Основная метрика близости student к teacher? | MAE, RMSE и agreement@0.5 считаются диагностически по raw probabilities; основная мера не выбрана. | До итоговых таблиц |
 | O-004 | Единая реализация used features, activations per object и model size? | Базовые complexity counts уже есть. | До чистых запусков |
 | O-005 | Более тяжёлый teacher? | V3.5 Fast только для предварительных экспериментов. | После проверки гипотез |
 | O-006 | Внешние ориентиры: strong tabular classifier и compact tree? | Не выбраны. | До итоговой таблицы |
