@@ -1,0 +1,44 @@
+project:
+  random_seed: 42
+  output_dir: outputs/online_shoppers/ranking_transfer
+  baseline_output_dir: outputs/online_shoppers/baseline
+  teacher_predictions_dir: outputs/online_shoppers/probability_transfer
+data:
+  dataset: online_shoppers
+  path: data/raw/online_shoppers.csv
+  target: Revenue
+  drop_exact_duplicates: true
+  categorical_columns: [Month, OperatingSystems, Browser, Region, TrafficType, VisitorType, Weekend]
+  split: {strategy: stratified, train: 0.60, validation: 0.20, calibration: 0.10, test: 0.10}
+rules:
+  max_conditions: 3
+  expected_candidate_range: [1016, 1275]
+  min_support: 0.01
+  max_support: 0.99
+  generators:
+    extratrees: {enabled: true, n_estimators: 75, max_depth: 3, min_samples_leaf: 5, class_weight: balanced}
+    xgboost: {enabled: true, n_estimators: 64, max_depth: 3, learning_rate: 0.05, min_child_weight: 5, subsample: 0.8, colsample_bytree: 0.8}
+teacher:
+  type: tabpfn
+  model_version: v3.5-fast
+  device: cpu
+  n_estimators: 1
+  ignore_pretraining_limits: false
+  max_context_rows: 1000
+  prediction_batch_size: 4096
+  cross_fitting_folds: 3
+ranking_transfer:
+  beta: 0.2
+  hard_negatives: 16
+  random_negatives: 16
+  agreement_weight: 1.0
+  disagreement_weight: 0.25
+student:
+  max_active_rules: 64
+  group_lasso_lambda: 0.0025
+  ridge_rho: 0.0001
+  max_iter: 2000
+  tolerance: 0.00001
+  coefficient_tolerance: 0.0000000001
+  selection: {auroc_equivalence_threshold: 0.002}
+  calibration: {report_methods: [identity, platt, isotonic]}
