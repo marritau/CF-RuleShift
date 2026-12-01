@@ -40,6 +40,7 @@
 | D-013 | Structural обязан иметь контроль, сопоставимый с baseline по числу кандидатов и распределению длин. | Supervisor comments 2026-11-29 |
 | D-014 | Учитель не требуется при inference готового student. | Agreed method contract 2026-11-28/29 |
 | D-015 | Для одного датасета teacher configuration должна совпадать между transfer-методами. | User decision 2026-11-29 |
+| D-016 | Transfer-методы переиспользуют одни и те же сохранённые OOF/held-out teacher predictions; повторный TabPFN-прогон для Ranking или Structural не выполняется. | Supervisor comments 2026-11-29; user-approved protocol 2026-12-01 |
 
 ## 2. Данные и внешние разбиения
 
@@ -203,7 +204,7 @@ Outputs разных протоколов не смешиваются и не п
 | Общая evaluation-инфраструктура | IMPLEMENTED в `main`: три параллельные калибровки, диагностическая близость teacher/student, сопоставимые метрики, complexity и timing contract | `main`; полный набор 29 tests |
 | Probability | IMPLEMENTED; нужны sync и полные запуски | `method/probability-transfer`; 24 tests |
 | Ranking + no-teacher control | IMPLEMENTED; нужны полные запуски | `method/ranking-transfer`; 23 tests |
-| Structural + capacity control | IMPLEMENTED; нужны полные запуски | `method/structural-transfer`; 20 tests |
+| Structural + capacity control | IMPLEMENTED и синхронизирован с общей инфраструктурой; current-protocol запуски ещё не выполнялись | `method/structural-transfer`; общий набор 32 tests |
 | Proposal и презентация | OUTDATED | обновить после основных запусков |
 
 ## 10. Открытые вопросы
