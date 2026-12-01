@@ -1,9 +1,9 @@
 # Probability Transfer: implementation plan
 
-Status: **PLANNED**  
+Status: **IMPLEMENTED; CORRECTED PROTOCOL RUN ON ALL THREE DATASETS**
 Branch: `method/probability-transfer`  
 Baseline commit: `5948dea`  
-Updated: 2026-11-28
+Updated: 2026-12-01
 
 ## 1. Objective
 
@@ -14,8 +14,11 @@ tabular foundation-model teacher.
 The experiment must isolate one change relative to the label-only baseline:
 the student training objective receives an additional probability-transfer
 signal. Data partitions, preprocessing, the candidate-rule dictionary, the
-binary rule matrices, the student architecture, the rule budget, calibration,
-and evaluation remain unchanged.
+binary rule matrices, the student architecture, and the rule budget remain
+unchanged. Under the corrected calibration protocol, identity, Platt, and
+isotonic are reported in parallel rather than selecting a winner. The baseline
+must later adopt the same reporting protocol before final like-for-like metric
+comparisons are produced.
 
 The resulting student must remain independently deployable. The teacher is
 used during training only and is not called at inference time.
@@ -30,24 +33,32 @@ The following requirements are already fixed for this branch:
 3. Fit common preprocessing on the complete training partition only. Teacher
    cross-fitting excludes rows and labels from the teacher context; it does not
    repeatedly refit the unsupervised preprocessing for every teacher fold.
-4. Use TabPFN as the initial teacher implementation behind a teacher interface
+4. Use TabPFN-3.5-Fast as the initial teacher implementation behind a teacher interface
    that can later support TabICL or TabDPT.
 5. Produce one out-of-fold teacher probability for every training row using
    three-fold cross-fitting. For each fold, its rows and labels are excluded
    from the context used to predict that fold.
-6. Use the complete training partition as context when recording teacher
-   predictions on `D_select`, calibration, and test. These predictions are for
-   teacher evaluation and analysis; only the training OOF probabilities enter
-   the student objective.
+6. Draw teacher context only from the training partition. The provisional local
+   TabPFN-3.5-Fast protocol applies a deterministic stratified cap after
+   excluding the queried fold: 1,000 rows for Online Shoppers and 5,000 rows
+   for Hotel Booking and IEEE-CIS. These dataset-specific computational settings
+   must remain identical across transfer methods on the same dataset. They are
+   explicit in configuration and run metadata, are not claimed to be optimal,
+   and remain open for supervisor review and sensitivity analysis. No
+   student-training row is removed from OOF prediction.
+   Use one estimator where it covers every prepared feature. IEEE-CIS uses two
+   estimators because one V3.5-Fast estimator covers at most 768 of its 1,170
+   prepared features.
 7. Keep `alpha=0.5` and `tau=1` fixed. They are not selected on validation.
 8. Keep the baseline regularisation fixed: `lambda=0.0025` and `rho=1e-4`.
 9. Build the student matrix over the complete filtered baseline rule pool and
    apply the active-rule budget only after optimisation.
 10. Retain at most 64 non-zero rules by coefficient norm. Do not pad a model
     that has fewer than 64 non-zero coefficients.
-11. Apply the same post-selection calibration protocol as the baseline:
-    identity, Platt, and isotonic compared by three-fold out-of-fold log loss on
-    the calibration partition.
+11. Report identity, Platt, and isotonic calibration as parallel prespecified
+    variants after post-selection. Platt and isotonic are fitted once on the
+    complete calibration partition; identity requires no fit. No winner is
+    selected by cross-validation or after observing test metrics.
 12. Use test once for final baseline-versus-transfer evaluation.
 
 ## 3. Data flow
@@ -98,15 +109,13 @@ L_prob = -mean_i [p_i^T log(p_i^S) + (1-p_i^T) log(1-p_i^S)].
 The probability term changes coefficient estimation but does not add teacher
 features or teacher rules to the final model.
 
-## 4. Objective: one item requiring confirmation
+## 4. Objective convention
 
-The corrections fix `alpha=0.5` and `tau=1`, but they do not uniquely determine
-how `alpha` combines the two predictive losses. The working implementation must
-not silently choose between these alternatives:
+The proposal writes the predictive terms additively and gives the probability
+term its own component weight. The implemented working convention is therefore:
 
 ```text
-A. (1-alpha) * L_sup + alpha * L_prob
-B. L_sup + alpha * L_prob
+L_sup + alpha * L_prob,
 ```
 
 The baseline regularisation is added after the predictive part in both cases:
@@ -116,9 +125,9 @@ The baseline regularisation is added after the predictive part in both cases:
 + 0.5 * rho * ||beta||_2^2.
 ```
 
-Before closing the method, confirm alternative A or B from the reference
-implementation or an explicit formula. Until then, the choice is an open item,
-not a method decision.
+with fixed `alpha=0.5` and `tau=1`. The configuration records
+`loss_combination: additive`; the alternative convex blend remains available as
+an explicit code path but is not used in the reported experiment.
 
 ## 5. File boundaries
 
@@ -133,12 +142,12 @@ src/cf_ruleshift/
   models/
     probability_transfer.py     probability objective and optimiser
   pipelines/
-    train_probability.py        thin probability-transfer orchestration
+    train_probability_transfer.py  thin probability-transfer orchestration
 
 configs/
-  online_shoppers_probability.yaml
-  hotel_booking_probability.yaml
-  ieee_cis_probability.yaml
+  online_shoppers_probability_transfer.yaml
+  hotel_booking_probability_transfer.yaml
+  ieee_cis_probability_transfer.yaml
 
 tests/
   test_teacher_cross_fitting.py
@@ -182,8 +191,8 @@ Output:
   not require the teacher dependency.
 - Convert the shared preprocessed representation into the teacher's supported
   input format without changing row membership.
-- Check teacher limits explicitly and fail with a clear diagnostic rather than
-  silently sampling rows or columns.
+- Keep the CPU context cap explicit and deterministic; record both received and
+  used context sizes for every cross-fitting fold and the final teacher fit.
 - Pin the installed teacher package version in the run manifest.
 
 No fallback teacher may be substituted in a real experiment. A deterministic
@@ -201,11 +210,12 @@ fake teacher is allowed only in unit and smoke tests.
 
 ### Stage P4. Calibration and evaluation
 
-- Reuse the baseline calibrator unchanged after top-64 selection.
-- Save raw and calibrated student probabilities.
+- Fit Platt and isotonic calibration on the complete calibration partition and
+  retain identity as the unmodified sigmoid probability after top-64 selection.
+- Save raw scores and probabilities for all three calibration variants.
 - Compare probability transfer against the baseline using identical test rows.
 - Report AUROC, Average Precision, log loss, Brier score, active-rule count,
-  total conditions, runtime, and selected calibration method.
+  total conditions, runtime, and all reported calibration methods.
 - Report teacher metrics separately; teacher performance is context for
   interpreting transfer and is not a replacement for the baseline comparison.
 
@@ -240,7 +250,8 @@ fake teacher is allowed only in unit and smoke tests.
 8. **Reconstruction:** intercept plus active-rule contributions reconstructs
    the pre-calibration score exactly.
 9. **Teacher-free inference:** prediction succeeds from the saved student,
-   preprocessor, rule transformer, and calibrator without loading TabPFN.
+   preprocessor, rule transformer, and all three calibrators without loading
+   TabPFN.
 10. **No test leakage:** test is absent from teacher contexts, optimisation,
     rule filtering, top-k selection, and calibration.
 11. **Pipeline smoke test:** a fake teacher exercises the complete pipeline
@@ -286,7 +297,7 @@ To keep the later merge into `main` conflict-free:
 
 The probability-transfer branch is complete only when:
 
-- the loss-combination convention for `alpha` has been confirmed and recorded;
+- the additive loss-combination convention for `alpha` has been recorded;
 - all required unit and smoke tests pass;
 - teacher cross-fitting leakage checks pass;
 - the candidate representation matches the baseline exactly;
