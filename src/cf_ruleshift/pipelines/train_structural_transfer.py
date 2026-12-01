@@ -447,6 +447,7 @@ def run(
             matched_bundle.matrices["train"].shape[1]
         ),
         "active_rules": int(matched_student.active_rule_indices_.size),
+        "nonzero_rules_before_top_k": int(matched_student.full_nonzero_count_),
         "max_active_rules": int(student_config["max_active_rules"]),
         "max_conditions_per_candidate_rule": int(
             max((rule.length for rule in matched_bundle.filtered.rules), default=0)
@@ -611,6 +612,7 @@ def run(
             "preprocessor": experiment.preprocessor,
             "rule_transformer": rule_bundle.transformer,
             "student": student,
+            "structural_length_matched_control_rule_transformer": matched_bundle.transformer,
             "structural_length_matched_control": matched_student,
             "calibrators": calibrators,
             "structural_length_matched_control_calibrators": matched_calibrators,

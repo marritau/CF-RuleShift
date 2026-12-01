@@ -115,9 +115,25 @@ def test_structural_pipeline_changes_pool_but_fits_label_only_student(tmp_path):
     assert (control_dir / "metrics_test_by_calibration.json").exists()
     control_complexity = json.loads((control_dir / "complexity.json").read_text())
     assert control_complexity["active_rules"] <= 64
+    assert (
+        control_complexity["nonzero_rules_before_top_k"]
+        >= control_complexity["active_rules"]
+    )
 
     deployment = joblib.load(output_dir / "model.joblib")
     assert isinstance(deployment["student"], SparseRuleLogisticBaseline)
+    assert isinstance(
+        deployment["structural_length_matched_control"], SparseRuleLogisticBaseline
+    )
+    prepared = deployment["preprocessor"].transform(frame.drop(columns=["Revenue"]))
+    primary_matrix = deployment["rule_transformer"].transform(prepared)
+    control_matrix = deployment[
+        "structural_length_matched_control_rule_transformer"
+    ].transform(prepared)
+    assert deployment["student"].predict_proba(primary_matrix).shape == (n_rows, 2)
+    assert deployment["structural_length_matched_control"].predict_proba(
+        control_matrix
+    ).shape == (n_rows, 2)
     assert "teacher" not in deployment
     assert deployment["teacher_required_for_inference"] is False
 
