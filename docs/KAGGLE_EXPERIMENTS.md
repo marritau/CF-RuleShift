@@ -58,6 +58,23 @@ isolated environment reusing the GPU image's PyTorch/CUDA build. Fixed model
 dependencies and source revisions are in `kaggle-requirements.txt` and
 `sources.yaml`. GPU availability is checked; no silent CPU fallback occurs.
 
+Setup fix 2026-12-10: the Kaggle Python 3.13 image failed in the standard
+`venv` ensurepip step, before dependencies or training started. The notebook
+now calls `scripts/kaggle_setup.py`: it creates the environment with
+`--without-pip --system-site-packages` and uses host pip >=22.3 with `--python`
+to install into that isolated interpreter. System ensurepip is never invoked.
+An existing partial environment is repaired without deleting directories;
+the provided host CUDA/PyTorch installation remains outside the target.
+See [pip's interpreter-management documentation](https://pip.pypa.io/en/stable/topics/python-option/).
+The setup and local target-only installation are regression-tested; this is
+not a claim that the full Kaggle GPU workflow has already passed.
+
+After updating the repository, re-import the updated notebook into Kaggle:
+an already imported notebook copy does not update its setup cell automatically.
+An existing clean project checkout is refreshed with a fast-forward merge;
+local source changes are preserved by stopping rather than overwriting them.
+The data archive, input lock, Secrets and experiment settings are unchanged.
+
 Provide `TABPFN_TOKEN` through Kaggle Secrets for TabProbe and Interaction
 TabDistill. The account must have accepted the corresponding model licence.
 `HF_TOKEN` is optional for public checkpoint downloads; `GH_TOKEN` is optional
