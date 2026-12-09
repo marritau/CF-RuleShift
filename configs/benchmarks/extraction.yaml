@@ -1,0 +1,27 @@
+protocol_version: extraction-2026-12-10-v1
+seed: 42
+born_again_trees:
+  teacher: {n_estimators: 10, max_depth: 3, max_features: sqrt, bootstrap: true, n_jobs: 1}
+  teacher_output: majority_of_leaf_classes_ties_to_zero
+  solver: heuristic
+  cplex: false
+  timeout_seconds: 300
+  native_probability_available: false
+tabprobe:
+  n_bins: 5
+  max_antecedents: 2
+  ant_similarity: 0.3
+  cons_similarity: 0.8
+  n_estimators: 8
+  context_samples: null
+  query_batch_size: 4096
+  profile_only: true
+  matched_fast:
+    model_version: v3.5-fast
+    n_estimators: {online_shoppers: 1, hotel_booking: 1, ieee_cis: 2}
+    context_caps: {online_shoppers: 1000, hotel_booking: 5000, ieee_cis: 5000}
+    context_selection: first_training_rows
+    noise_factor: 0.5
+    device: cpu
+    status: approved_adaptation_2026-12-10
+# No rows, columns or queries may be removed to make a run fit.

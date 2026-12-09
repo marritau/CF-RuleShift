@@ -90,8 +90,13 @@ class RuleMatrixBundle:
 def prepare_experiment(config_path: str | Path) -> PreparedExperiment:
     """Load, split, and preprocess data without exposing held-out information."""
 
+    return prepare_experiment_config(load_config(config_path))
+
+
+def prepare_experiment_config(config: dict[str, Any]) -> PreparedExperiment:
+    """Prepare an explicit configuration using the same baseline data protocol."""
+
     started_at = time.perf_counter()
-    config = load_config(config_path)
     seed = int(config["project"]["random_seed"])
     output_dir = Path(config["project"]["output_dir"])
     output_dir.mkdir(parents=True, exist_ok=True)

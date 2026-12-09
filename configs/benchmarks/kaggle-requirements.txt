@@ -1,0 +1,21 @@
+# PyTorch is supplied by the Kaggle GPU image. Do not replace its CUDA build.
+numpy==2.3.5
+pandas==3.0.6
+scipy==1.18.1
+scikit-learn==1.9.1
+pyarrow==22.0.0
+PyYAML>=6.0
+joblib>=1.3
+tabpfn==10.3.0
+tabpfn-extensions==0.4.1
+psutil==7.1.3
+galois==0.4.7
+numba==0.62.1
+llvmlite==0.45.1
+sparse-transform==0.2.1
+interpret-core==0.7.4
+faiss-cpu==1.12.0
+omegaconf==2.3.0
+antlr4-python3-runtime==4.9.3
+tabicl @ git+https://github.com/soda-inria/tabicl.git@5cbfd7911897f727e858bafab0ebc4eca513a97c
+tabdpt @ git+https://github.com/layer6ai-labs/TabDPT-inference.git@3cef828a0bbfe8818bcdd6d855940e1949f2b4cd

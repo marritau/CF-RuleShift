@@ -1,0 +1,50 @@
+checked_on: '2026-12-10'
+sources:
+  tabicl:
+    repository: https://github.com/soda-inria/tabicl.git
+    commit: 5cbfd7911897f727e858bafab0ebc4eca513a97c
+    installed_version: 2.2.1
+    hf_repository: jingang/TabICL
+    hf_revision: 4dcd344ece2c00be9e831fdd35bed57b5ad83e19
+    checkpoint: tabicl-classifier-v2-20260212.ckpt
+    runtime_status: pinned_weights_and_real_cpu_forward_verified_gpu_full_run_pending
+  tabdpt:
+    repository: https://github.com/layer6ai-labs/TabDPT-inference.git
+    commit: 3cef828a0bbfe8818bcdd6d855940e1949f2b4cd
+    installed_version: 1.3.2
+    hf_repository: Layer6/TabDPT
+    hf_revision: a5ca6e01c0fa09ec68c73e958e5199d1932abb3a
+    checkpoint: tabdpt1_3.safetensors
+    runtime_status: pinned_weights_and_real_cpu_forward_verified_gpu_full_run_pending
+  rulefit:
+    repository: https://github.com/csinva/imodels.git
+    commit: ec61b9331e863896ab4b764d67789d273094cc40
+    runtime_status: stage3_completed_on_three_datasets
+    installed_version: 3.0.4
+    auxiliary_dependency: mlxtend==0.25.0
+    probability_mapping: upstream_native_unmodified
+  born_again_trees:
+    repository: https://github.com/vidalt/BA-Trees.git
+    commit: 39cd89130d7d950791fc6b1ae802debadd91a300
+    runtime_status: native_runs_complete_online_shoppers_and_hotel_ieee_timeout_300s
+    compiler: ziglang==0.13.0_cpp11_no_cplex
+  strugma:
+    repository: https://github.com/gerald4/Co-learning_with_STruGMA.git
+    commit: aef24b4b9d0c7337c19d1502593b1213240e8374
+    runtime_status: pinned_head_missing_imported_local_modules_and_licence_unresolved
+  interaction_tabdistill:
+    repository: https://github.com/Clouddelta/tab-distill.git
+    commit: 64214da0edf7eef6e8bf645332471d78b30345e8
+    runtime_status: native_spex_real_row_pilot_and_ebm_full_partition_smoke_verified_gpu_full_run_pending
+  tabprobe:
+    repository: https://github.com/DiTEC-project/tabprobe.git
+    commit: 28827bf05726aac884c1ae63777bdd5ccba5fac7
+    runtime_status: online_complete_hotel_cpu_pilot_complete_cuda_portable_entrypoint_prepared
+    auxiliary_dependency: tabpfn-extensions==0.4.1
+  neural_tabdistill:
+    paper: https://arxiv.org/abs/2511.05704v2
+    runtime_status: public_author_code_not_located
+  efficient_tfm_distillation:
+    paper: https://arxiv.org/abs/2610.01435v1
+    repository: https://github.com/nums-ai/TFM_Distillation.git
+    runtime_status: repository_not_found_at_recheck_2026_12_10

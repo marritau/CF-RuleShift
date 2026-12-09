@@ -1,0 +1,30 @@
+protocol_version: kaggle-2026-12-10-v1
+# Fixed reference settings, not tuned using D_select or test.
+tabicl:
+  n_estimators: 8
+  ensemble_batch_size: 1
+  prediction_batch_size: 512
+  offload_mode: auto
+tabdpt:
+  n_ensembles: 8
+  context_size: 2048
+  context_reduction: retrieval
+  prediction_batch_size: 16
+  feature_reduction: pca
+  compile: false
+  use_flash: false
+interaction_tabdistill:
+  teacher: matched_v3_5_fast
+  index: fbii
+  explained_rows: 1000
+  sample_budget: 1000
+  recovery_max_order: 5
+  min_interaction_order: 2
+  max_interaction_order: 4
+  local_top_k: 10
+  selected_interactions: 10
+  query_batch_size: 256
+  ebm: {outer_bags: 4, max_bins: 256, n_jobs: 1}
+  control: ebm_automatic_same_interaction_count
+tabprobe:
+  query_batch_size: 256
