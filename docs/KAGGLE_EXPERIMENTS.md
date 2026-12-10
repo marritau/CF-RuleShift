@@ -21,6 +21,20 @@ Online Shoppers TabProbe is also excluded from the missing-job queue.
 
 ## Exact input population
 
+### Separate sequential TabICL retry
+
+`notebooks/kaggle_tabicl_retry.ipynb` runs only the two failed standalone
+TabICL experiments: Hotel Booking, then IEEE-CIS. It uses one GPU worker,
+the same frozen inputs and unchanged `gpu.yaml` settings. There is no pilot
+truncation or additional sampling. The separate output directory is
+`/kaggle/working/cf-tabicl-retry-results`; the downloadable archive is
+`cf_tabicl_retry_results.zip`. Child failures do not prevent the final cell
+from archiving available results and logs. Sequential execution reduces
+concurrent memory demand but does not establish the cause of the earlier
+exit code -9 or guarantee that each job fits. No TabPFN token is required.
+The original notebook can continue separately if Kaggle permits concurrent
+GPU sessions within the account quota.
+
 The private input archive contains 12,205 / 119,390 / 30,000 observations,
 partitioned exactly as the published project runs. IEEE-CIS remains the
 original 30k working population, not a new reduced subset. The archive is
